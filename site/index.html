@@ -206,24 +206,38 @@ function extract(T,k){if(k>T.K)return null;let best=T.NEG,bw=-1;for(let w=T.lo;w
  if(best<=T.NEG/2)return null;const legs=[];let kk=k,w=bw;
  for(let g=T.groups.length-1;g>=0&&kk>0;g--){const c=T.back[g][kk*T.W+w];if(c>=0){const x=T.groups[g][c];legs.push(x);kk--;w-=x.w;}}
  return (kk===0&&w===0)?legs.reverse():null;}
-function pbCands(day,groups,est){const now=Date.now(),out=[];
- D.events.forEach(ev=>{if(new Date(ev.t).getTime()<=now)return;if(day!=='all'&&dk(ev.t)!==day)return;const arr=[];
-  ev.o.forEach(o=>{if(groups.size&&!groups.has(o.g))return;if(o.p<0.12)return;let pr=o.pr,e=false;if(!pr){if(!est)return;pr=Math.round(100/(o.p*1.06))/100;e=true;}if(pr<1.15)return;
-   arr.push({k:o.k,p:o.p,pr:pr,est:e,w:Math.floor(Math.log(pr)/0.01+1e-9),lp:Math.log(o.p)});});
+function pbCands(o){const now=Date.now(),out=[];
+ D.events.forEach(ev=>{if(new Date(ev.t).getTime()<=now)return;if(o.days&&!o.days.has(dk(ev.t)))return;
+  if((o.sport==='f'&&ev.s!=='f')||(o.sport==='b'&&ev.s!=='b'))return;if(o.comps&&!o.comps.has(ev.c))return;const arr=[];
+  ev.o.forEach(x=>{if(o.gs.size&&!o.gs.has(x.g))return;if(x.p<0.12)return;let pr=x.pr,e=false;if(!pr){if(!o.est)return;pr=Math.round(100/(x.p*1.06))/100;e=true;}if(pr<1.15)return;
+   arr.push({k:x.k,p:x.p,pr:pr,est:e,s:ev.s,eid:ev.id,w:Math.floor(Math.log(pr)/0.01+1e-9),lp:Math.log(x.p)});});
   if(arr.length){arr.sort((a,b)=>b.p*b.pr-a.p*a.pr);out.push(arr.slice(0,14));}});
  return out;}
-function buildParlays(target,kmin,kmax,day,groups,est,n){const base=pbCands(day,groups,est),seen=new Set(),res=[];
+function buildParlays(target,kmin,kmax,o,n){const base=pbCands(o),seen=new Set(),res=[];
+ const mixOK=sol=>o.sport!=='mix'||(sol.some(x=>x.s==='f')&&sol.some(x=>x.s==='b'));
  const filt=ex=>base.map(g=>g.filter(x=>!ex.has(x.k))).filter(g=>g.length);
- const add=(sol,ex)=>{if(!sol)return;const key=sol.map(x=>x.k).sort().join('#');if(seen.has(key))return;const odds=sol.reduce((a,x)=>a*x.pr,1);if(odds<target*0.999)return;
+ const add=(sol,ex)=>{if(!sol||!mixOK(sol))return;const key=sol.map(x=>x.k).sort().join('#');if(seen.has(key))return;const odds=sol.reduce((a,x)=>a*x.pr,1);if(odds<target*0.999)return;
   seen.add(key);const P=sol.reduce((a,x)=>a*x.p,1);res.push({legs:sol,p:P,odds:odds,ev:odds*P-1,est:sol.some(x=>x.est),ex:ex});};
- const solveAll=ex=>{const T=dpTable(filt(ex),target,kmax);for(let k=kmin;k<=kmax;k++)add(extract(T,k),ex);};
- solveAll(new Set());
- const want=Math.max(n,(kmax-kmin+1)+4);let i=0;
- while(res.length<want&&i<res.length&&i<25){const s=res[i++];for(const leg of s.legs){if(res.length>=want)break;const ex=new Set(s.ex);ex.add(leg.k);solveAll(ex);}}
+ const solveAll=ex=>{const g=filt(ex);if(!g.length)return;const T=dpTable(g,target,kmax);for(let k=kmin;k<=kmax;k++)add(extract(T,k),ex);};
+ if(o.sport==='mix'){
+  const bas=[].concat.apply([],base.filter(g=>g[0].s==='b')).sort((a,b)=>b.p*b.pr-a.p*a.pr).slice(0,14);
+  bas.forEach(b=>{if(res.length>=Math.max(n,1)*3)return;const tb=target/b.pr;if(tb<1.15){if(kmin<=1)add([b],new Set());return;}
+   const rest=base.filter(g=>g[0].eid!==b.eid);if(!rest.length||kmax<2)return;const T=dpTable(rest,tb,kmax-1);
+   for(let k=Math.max(1,kmin-1);k<=kmax-1;k++){const s=extract(T,k);if(s)add([b].concat(s),new Set());}});
+ }else{
+  solveAll(new Set());
+  if(n>1){const want=Math.max(n,(kmax-kmin+1)+4);let i=0;
+   while(res.length<want&&i<res.length&&i<25){const s=res[i++];for(const leg of s.legs){if(res.length>=want)break;const ex=new Set(s.ex);ex.add(leg.k);solveAll(ex);}}}
+ }
  const perK={};res.forEach(x=>{const k=x.legs.length;if(!perK[k]||x.p>perK[k].p)perK[k]=x;});
  const pick=new Set(Object.keys(perK).map(k=>perK[k]));const cap=Math.max(n,pick.size);
  res.slice().sort((a,b)=>b.p-a.p).forEach(x=>{if(pick.size<cap)pick.add(x);});
  return Array.from(pick).sort((a,b)=>a.legs.length-b.legs.length||b.p-a.p);}
+function readyParlays(){if(S.ready&&S.readyAt===D.generated)return S.ready;const out=[];
+ [[2,'🟢 Ασφαλές · απόδοση ~2','all'],[5,'🟡 Μεσαίο · απόδοση ~5','all'],[10,'⚽🏀 Ποδόσφαιρο + μπάσκετ · ~10','mix'],[20,'🔴 Μεγάλο · απόδοση ~20','all']].forEach(x=>{
+  const res=buildParlays(x[0],1,6,{days:null,gs:new Set(PB_DEF),est:true,sport:x[2],comps:null},1);
+  if(res.length){const best=res.slice().sort((a,b)=>b.p-a.p)[0];out.push({r:best,name:x[1]});}});
+ S.ready=out;S.readyAt=D.generated;return out;}
 function renderPB(){const r=S.pb,box=$('#pbres');if(!box||!r)return;
  let h='<p class="mut">Για '+eur(r.st)+' → '+eur(r.w)+' χρειάζεται συνολική απόδοση περίπου <b>'+f2(r.T)+'</b>. Βρήκα <b>'+r.res.length+'</b> προτάσεις.</p>';
  if(r.warn)h+='<div class="alert warn">'+esc(r.warn)+'</div>';
@@ -238,11 +252,17 @@ function parlayCard(r,title,id,stake){S.cards[id]=r;const d=diff(r.p);
  r.legs.map(x=>{const y=OPT[x.k];if(!y)return '';const ev=y.ev,o=y.o;return '<div class="pl"><a class="lm sm" href="#/m/'+encodeURIComponent(ev.id)+'">'+crest(ev.hl,ev.h,16)+crest(ev.al,ev.a,16)+'<span>'+esc(ev.h)+' – '+esc(ev.a)+'</span></a><div class="pr2"><b>'+esc(o.n)+'</b><span class="mut sm">@ '+f2(x.pr)+(x.est?' ≈':'')+' · <b>'+pct(x.p)+'</b> · '+when(ev.t)+'</span></div></div>';}).join('')+
  '<div class="pf"><div><span class="badge b-'+d[1]+'">'+d[0]+'</span> <b>'+pct(r.p,1)+'</b> <span class="mut sm">· 1 στις '+Math.max(1,Math.round(1/r.p))+'</span></div><div class="mut sm">'+eur(stake)+' → <b>'+eur(stake*r.odds)+'</b> · κατά μέσο όρο '+(r.ev<0?'χάνει':'κερδίζει')+' '+pct(Math.abs(r.ev))+'</div></div>'+
  '<div class="btns"><button class="btn pri" data-act="padd" data-id="'+id+'">➕ Στο δελτίο</button><button class="btn" data-act="psave" data-id="'+id+'" data-st="'+stake+'" data-name="'+esc(title)+'">💾 Αποθήκευση</button></div></div>';}
-function pbForm(){const v=S.pbIn||{st:5,w:100,kmin:1,kmax:4,day:'all',gs:PB_DEF,est:false};const days=Array.from(new Set(upcoming().map(e=>dk(e.t)))).sort();
+function pbForm(){const v=S.pbIn||{st:5,w:100,kmin:1,kmax:4,days:null,gs:PB_DEF,real:false,sport:'all',comps:null};
+ const up=upcoming(),days=Array.from(new Set(up.map(e=>dk(e.t)))).sort(),cs=Array.from(new Set(up.map(e=>e.c))).sort((a,b)=>crank(a)-crank(b));
  const op=(sel,arr)=>arr.map(x=>'<option value="'+x+'"'+(String(x)===String(sel)?' selected':'')+'>'+x+'</option>').join('');
- return '<div class="card"><div class="pbf p5"><label>Παίζω (€)<input id="pbStake" type="number" min="0.5" step="0.5" value="'+v.st+'"></label><label>Θέλω να πάρω (€)<input id="pbWant" type="number" min="1" step="5" value="'+v.w+'"></label><label>Αγώνες από<select id="pbMin">'+op(v.kmin,[1,2,3,4,5,6,7,8])+'</select></label><label>Αγώνες μέχρι<select id="pbMax">'+op(v.kmax,[1,2,3,4,5,6,7,8,9,10])+'</select></label><label>Πότε<select id="pbDay"><option value="all">Όλες οι μέρες</option>'+days.map(d=>'<option value="'+d+'"'+(v.day===d?' selected':'')+'>'+dlab(d)+'</option>').join('')+'</select></label></div>'+
- '<div class="chips">'+GROUPS.map(g=>'<label class="chk"><input type="checkbox" class="pbg" value="'+esc(g)+'"'+(v.gs.indexOf(g)>=0?' checked':'')+'> '+esc(g)+'</label>').join('')+'</div>'+
- '<label class="chk"><input type="checkbox" id="pbEst"'+(v.est?' checked':'')+'> Βάλε και επιλογές χωρίς πραγματική απόδοση (κόρνερ, κάρτες, παίκτες, handicap… με εκτίμηση ≈)</label><div class="btns"><button class="btn pri" data-act="pb">🔎 Βρες μου παρολί</button></div></div>';}
+ const sp=[['all','Όλα (ό,τι βγει καλύτερο)'],['f','⚽ Μόνο ποδόσφαιρο'],['b','🏀 Μόνο μπάσκετ'],['mix','⚽🏀 Ποδόσφαιρο + μπάσκετ μαζί']];
+ const cnt=d=>up.filter(e=>dk(e.t)===d).length;
+ return '<div class="card"><div class="pbf"><label>Παίζω (€)<input id="pbStake" type="number" min="0.5" step="0.5" value="'+v.st+'"></label><label>Θέλω να πάρω (€)<input id="pbWant" type="number" min="1" step="5" value="'+v.w+'"></label><label>Αγώνες από<select id="pbMin">'+op(v.kmin,[1,2,3,4,5,6,7,8])+'</select></label><label>Αγώνες μέχρι<select id="pbMax">'+op(v.kmax,[1,2,3,4,5,6,7,8,9,10])+'</select></label></div>'+
+ '<div class="sm mut" style="margin:14px 0 2px;font-weight:600">Πότε</div><div class="chips" style="margin-top:4px"><label class="chk"><input type="checkbox" id="pbdAll"'+(v.days?'':' checked')+'> <b>Όλες οι μέρες</b></label>'+days.map(d=>'<label class="chk"><input type="checkbox" class="pbd" value="'+d+'"'+(!v.days||v.days.indexOf(d)>=0?' checked':'')+'> '+dlab(d)+' <span class="mut">('+cnt(d)+')</span></label>').join('')+'</div>'+
+ '<div class="pbf" style="grid-template-columns:minmax(0,1fr)"><label>Άθλημα<select id="pbSport">'+sp.map(x=>'<option value="'+x[0]+'"'+(v.sport===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select></label></div>'+
+ '<details class="card" style="margin:12px 0 0;padding:10px 14px"><summary style="cursor:pointer;font-weight:700">Διοργανώσεις <span class="mut sm">('+(v.comps?v.comps.length+' επιλεγμένες':'όλες')+')</span></summary><div class="chips" style="margin-top:8px"><label class="chk"><input type="checkbox" id="pbcAll"'+(v.comps?'':' checked')+'> <b>Όλες</b></label>'+cs.map(c=>'<label class="chk"><input type="checkbox" class="pbc" value="'+esc(c)+'"'+(!v.comps||v.comps.indexOf(c)>=0?' checked':'')+'> '+esc(cname(c))+'</label>').join('')+'</div></details>'+
+ '<div class="sm mut" style="margin:14px 0 2px;font-weight:600">Τι στοιχήματα</div><div class="chips" style="margin-top:4px">'+GROUPS.map(g=>'<label class="chk"><input type="checkbox" class="pbg" value="'+esc(g)+'"'+(v.gs.indexOf(g)>=0?' checked':'')+'> '+esc(g)+'</label>').join('')+'</div>'+
+ '<label class="chk"><input type="checkbox" id="pbReal"'+(v.real?' checked':'')+'> Μόνο επιλογές με πραγματική απόδοση εταιρείας (χωρίς εκτιμήσεις ≈)</label><div class="btns"><button class="btn pri" data-act="pb">🔎 Βρες μου παρολί</button></div></div>';}
 
 // ---------- γραμμές
 function hdrRow(){return '<div class="row hdr"><div></div><div class="mut sm">Αγώνας</div><div class="c mut sm">1</div><div class="c mut sm">X</div><div class="c mut sm">2</div><div></div></div>';}
@@ -253,7 +273,7 @@ function listRow(x){const ev=x.ev,o=x.o,href='#/m/'+encodeURIComponent(ev.id);
  return '<div class="lrow"><div class="tm"><b>'+tm(ev.t)+'</b><div class="sm mut">'+dlab(dk(ev.t))+'</div></div><a href="'+href+'"><div class="lm">'+crest(ev.hl,ev.h,18)+crest(ev.al,ev.a,18)+'<span>'+esc(ev.h)+' – '+esc(ev.a)+'</span></div><div class="sm mut">'+esc(cname(ev.c))+'</div><div class="mob"><b>'+esc(o.n)+'</b> <span class="mut sm">'+pct(o.p)+'</span></div></a><div class="lpick"><b>'+esc(o.n)+'</b><div class="sm mut">'+(o.b?'Stoiximan '+f2(o.b):'σωστή απόδοση '+f2(1/o.p))+'</div></div>'+oddBtn(o,'ελάχ. απόδοση')+'</div>';}
 function valueCard(x){const ev=x.ev,o=x.o,st=(D.picks.stake||{})[o.k]||0.5;
  return '<div class="card vcard"><div class="vh"><span class="badge b-ok">🟢 Αξίζει</span><span class="mut sm">'+esc(cname(ev.c))+' · '+when(ev.t)+'</span></div><a class="lm big" href="#/m/'+encodeURIComponent(ev.id)+'">'+crest(ev.hl,ev.h,24)+crest(ev.al,ev.a,24)+'<span>'+esc(ev.h)+' – '+esc(ev.a)+'</span></a><div class="vpick">'+esc(o.n)+'</div><div class="vstats"><div><span>Παίξ\' το αν η Novibet δίνει</span><b>≥ '+f2(need(o.p))+'</b></div><div><span>Stoiximan τώρα</span><b>'+f2(o.b)+'</b></div><div><span>Πιθανότητα</span><b>'+pct(o.p)+'</b></div><div><span>Πόσα να βάλεις</span><b>'+eur(st)+'</b></div></div>'+oddBtn(o,'Στο δελτίο')+'</div>';}
-function sure(){const out=[];upcoming().forEach(ev=>{let b=null;ev.o.forEach(o=>{if(!o.src||SURE_G.indexOf(o.g)<0||o.p<.7||o.p>.95)return;if(!b||o.p>b.p)b=o;});if(b)out.push({ev:ev,o:b});});return out.sort((a,b)=>b.o.p-a.o.p);}
+function sure(){const out=[];upcoming().forEach(ev=>{let b=null;ev.o.forEach(o=>{if(SURE_G.indexOf(o.g)<0||o.p<.7||o.p>.95)return;if(!b||o.p+(o.src?.02:0)>b.p+(b.src?.02:0))b=o;});if(b)out.push({ev:ev,o:b});});return out.sort((a,b)=>(b.o.p+(b.o.src?.02:0))-(a.o.p+(a.o.src?.02:0)));}
 const kpi=(l,v,c)=>'<div class="card kpi"><div class="l">'+l+'</div><div class="v '+(c||'')+'">'+v+'</div></div>';
 function verdictB(P){return P.verdict==='proven'?['✅ Αποδείχθηκε','b-ok']:P.verdict==='negative'?['❌ Δεν κερδίζει','b-bad']:['🧪 Σε δοκιμή · '+(P.n||0)+'/100','b-warn'];}
 
@@ -268,7 +288,7 @@ function viewHome(){const up=upcoming(),today=fmtD.format(new Date()),nT=up.filt
  const su=sure().slice(0,10);
  h+='<h2>🔥 Οι πιο σίγουρες προβλέψεις</h2><div class="card p0">'+(su.map(listRow).join('')||'<div class="pad mut">Δεν υπάρχουν.</div>')+'<div class="pad mut sm">«Σίγουρη» ≠ «αξίζει»: ένα 80% πληρώνει συνήθως κάτω από 1.25. Ο μεγάλος αριθμός είναι η ελάχιστη απόδοση για να αξίζει.</div></div>';
  h+='<h2>🧮 Φτιάξε μου παρολί</h2><p class="mut" style="margin-top:-4px">Πες πόσα παίζεις και πόσα θέλεις να πάρεις. Βρίσκω τους συνδυασμούς με τη μεγαλύτερη πιθανότητα να βγουν.</p>'+pbForm()+'<div id="pbres"></div>';
- if(D.ready&&D.ready.length){h+='<h2>🎟️ Έτοιμα παρολί</h2><div class="grid3">'+D.ready.map((r,i)=>{const legs=r.legs.map(k=>{const x=OPT[k];return x?{k:k,p:x.o.p,pr:x.o.b||x.o.pr,est:false}:null;}).filter(Boolean);return legs.length?parlayCard({legs:legs,p:r.p,odds:r.odds,ev:r.odds*r.p-1,est:false},r.name,'r'+i,5):'';}).join('')+'</div>';}
+ const rd=readyParlays();if(rd.length)h+='<h2>🎟️ Έτοιμα παρολί</h2><p class="mut" style="margin-top:-4px">Από όλους τους αγώνες, ποδόσφαιρο και μπάσκετ. «≈» = εκτιμώμενη απόδοση.</p><div class="grid3">'+rd.map((r,i)=>parlayCard(r.r,r.name,'r'+i,5)).join('')+'</div>';
  h+='<h2>⭐ Κορυφαίοι αγώνες</h2><div class="card p0">'+hdrRow()+up.slice().sort((a,b)=>crank(a.c)-crank(b.c)||(a.t<b.t?-1:1)).slice(0,10).map(matchRow).join('')+'<a class="pad lnk blk" href="#/matches">Όλοι οι αγώνες ('+up.length+') →</a></div>';
  return h;}
 function viewMatches(){const up=upcoming(),days=Array.from(new Set(up.map(e=>dk(e.t)))).sort();
@@ -358,14 +378,18 @@ const ACT={
  save:()=>saveSlip(false),savenew:()=>saveSlip(true),
  sheet:()=>$('#slipbox').classList.toggle('open'),
  day:t=>{S.day=t.dataset.v;S.comp='all';render();},comp:t=>{S.comp=t.dataset.v;render();},sf:t=>{S.sf=t.dataset.v;render();},
- pb:()=>{const st=parseFloat($('#pbStake').value)||5,w=parseFloat($('#pbWant').value)||0,kmin=parseInt($('#pbMin').value,10)||1,kmax=Math.max(kmin,parseInt($('#pbMax').value,10)||4),day=$('#pbDay').value;
-  const gsA=Array.prototype.slice.call(document.querySelectorAll('.pbg:checked')).map(x=>x.value),gs=new Set(gsA),est=$('#pbEst').checked,T=w/st,box=$('#pbres');
-  S.pbIn={st:st,w:w,kmin:kmin,kmax:kmax,day:day,gs:gsA,est:est};
+ pb:()=>{const st=parseFloat($('#pbStake').value)||5,w=parseFloat($('#pbWant').value)||0,kmin=parseInt($('#pbMin').value,10)||1,kmax=Math.max(kmin,parseInt($('#pbMax').value,10)||4),sport=$('#pbSport').value;
+  const sel=c=>Array.prototype.slice.call(document.querySelectorAll(c)),gsA=sel('.pbg:checked').map(x=>x.value),real=$('#pbReal').checked,T=w/st,box=$('#pbres');
+  const allC=sel('.pbc'),chC=allC.filter(x=>x.checked).map(x=>x.value),comps=($('#pbcAll').checked||chC.length===allC.length)?null:chC;
+  const allD=sel('.pbd'),chD=allD.filter(x=>x.checked).map(x=>x.value),days=($('#pbdAll').checked||chD.length===allD.length)?null:chD;
+  S.pbIn={st:st,w:w,kmin:kmin,kmax:kmax,days:days,gs:gsA,real:real,sport:sport,comps:comps};
   if(T<1.1){S.pb=null;box.innerHTML='<div class="alert warn">Για να πάρεις αυτό το ποσό δεν χρειάζεται παρολί — βάλε μεγαλύτερο «Θέλω να πάρω».</div>';return;}
-  const noP=gsA.filter(g=>!D.events.some(ev=>ev.o.some(o=>o.g===g&&o.pr)));
+  if(comps&&!comps.length){box.innerHTML='<div class="alert warn">Διάλεξε τουλάχιστον μία διοργάνωση.</div>';return;}
+  if(days&&!days.length){box.innerHTML='<div class="alert warn">Διάλεξε τουλάχιστον μία μέρα.</div>';return;}
+  const noP=real?gsA.filter(g=>!D.events.some(ev=>ev.o.some(o=>o.g===g&&o.pr))):[];
   box.innerHTML='<div class="card pad mut">Ψάχνω συνδυασμούς…</div>';
-  setTimeout(()=>{const res=buildParlays(T,kmin,kmax,day,gs,est,12);
-   S.pb={res:res,st:st,w:w,T:T,f:'all',warn:(!est&&noP.length)?('Τα «'+noP.join(', ')+'» δεν έχουν πραγματικές αποδόσεις, οπότε δεν μπήκαν. Τσέκαρε «με εκτίμηση ≈» για να μπουν.'):''};renderPB();},30);},
+  setTimeout(()=>{const res=buildParlays(T,kmin,kmax,{days:days?new Set(days):null,gs:new Set(gsA),est:!real,sport:sport,comps:comps?new Set(comps):null},12);
+   S.pb={res:res,st:st,w:w,T:T,f:'all',warn:noP.length?('Τα «'+noP.join(', ')+'» δεν έχουν πραγματικές αποδόσεις, οπότε δεν μπήκαν. Ξετσέκαρε «Μόνο επιλογές με πραγματική απόδοση» για να μπουν.'):''};renderPB();},30);},
  pbf:t=>{if(S.pb){S.pb.f=t.dataset.v;renderPB();}},
  padd:t=>{const r=S.cards[t.dataset.id];if(!r)return;S.slip=r.legs.filter(x=>OPT[x.k]).map(x=>snap(x.k));S.editId=null;persist();toast('Μπήκε στο δελτίο');openSheet();},
  psave:t=>{const r=S.cards[t.dataset.id];if(!r)return;const legs=r.legs.filter(x=>OPT[x.k]).map(x=>snap(x.k)),P=slipProb(legs).P;
@@ -377,6 +401,7 @@ const ACT={
  sdel:t=>{if(window.confirm('Να διαγραφεί το δελτίο;')){S.saved=S.saved.filter(x=>x.id!==t.dataset.id);LS.set('saved',S.saved);render();toast('🗑️ Διαγράφηκε');}},
  swon:t=>upd(t.dataset.id,r=>{r.manual='won';}),slost:t=>upd(t.dataset.id,r=>{r.manual='lost';})};
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;const f=ACT[t.dataset.act];if(f){e.preventDefault();f(t,e);}});
+document.addEventListener('change',e=>{const t=e.target,pairs=[['pbcAll','pbc'],['pbdAll','pbd']];pairs.forEach(p=>{if(t.id===p[0])document.querySelectorAll('.'+p[1]).forEach(x=>{x.checked=t.checked;});else if(t.classList&&t.classList.contains(p[1])){const a=document.getElementById(p[0]);if(a)a.checked=Array.prototype.every.call(document.querySelectorAll('.'+p[1]),x=>x.checked);}});});
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='slipStake'||id==='slipOdds')updVerdict();if(id==='q'){S.q=e.target.value;renderMList();}});
 window.addEventListener('hashchange',route);
 fetch('data.json?v='+Date.now()).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(d=>{D=d;index();

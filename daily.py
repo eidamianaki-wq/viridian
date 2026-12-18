@@ -1,17 +1,33 @@
-"""VIRIDIAN — ημερήσια ενημέρωση (GitHub Actions): αποδόσεις, προβλέψεις, αποτελέσματα, εξαγωγή σελίδας."""
-import importlib, inspect, os, time, traceback
-
-EXTRA = []   # (module, function, kwargs) για συλλογή αποτελεσμάτων/φύλλων αγώνα — συμπληρώνεται στο επόμενο βήμα
+"""VIRIDIAN — ημερήσια ενημέρωση (GitHub Actions): δεδομένα, μοντέλα, αποδόσεις, εξαγωγή σελίδας."""
+import os, time, traceback
 
 
 def step(name, fn):
     t = time.time()
     try:
         r = fn()
-        print(f"OK    {name} ({time.time() - t:.0f}s)" + (f" → {str(r)[:200]}" if r is not None else ""), flush=True)
+        print(f"OK    {name} ({time.time() - t:.0f}s)" + (f" → {str(r)[:160]}" if r is not None else ""), flush=True)
     except Exception as ex:
-        print(f"ΣΦΑΛΜΑ {name}: {ex}", flush=True)
-        traceback.print_exc(limit=3)
+        print(f"ΣΦΑΛΜΑ {name}: {str(ex)[:300]}", flush=True)
+        traceback.print_exc(limit=2)
+
+
+def collect_steps():
+    import config, storage, data_collector as dc
+    conn, http = storage.connect(), dc.HttpClient()
+    season = max(config.EL_SEASONS)
+    S = [("Ποδόσφαιρο: αποτελέσματα", lambda: dc.collect_fd_main(conn, http)),
+         ("Ποδόσφαιρο: έξτρα πρωταθλήματα", lambda: dc.collect_fd_extra(conn, http)),
+         ("Ποδόσφαιρο: πρόγραμμα", lambda: dc.collect_fd_fixtures(conn, http))]
+    for comp in config.EL_COMPETITIONS:
+        S += [(f"Μπάσκετ {comp}: πρόγραμμα & αποτελέσματα", lambda c=comp: dc.collect_el_schedule(conn, http, c, season)),
+              (f"Μπάσκετ {comp}: φύλλα αγώνα", lambda c=comp: dc.collect_el_boxscores(conn, c, season))]
+    S += [("Έλεγχος ποιότητας δεδομένων", lambda: dc.refresh_quality(conn))]
+    for comp in config.EL_COMPETITIONS:
+        S += [(f"Μοντέλο μπάσκετ {comp}", lambda c=comp: __import__("basketball_models").predict_competition(conn, c)),
+              (f"Μοντέλο παικτών {comp}", lambda c=comp: __import__("player_props").predict_props(conn, c))]
+    S += [("Μοντέλα ποδοσφαίρου", lambda: __import__("football_models").main([]))]
+    return S
 
 
 def odds():
@@ -19,17 +35,20 @@ def odds():
     key = os.environ.get("ODDS_API_KEY", "")
     if not key:
         raise RuntimeError("λείπει το ODDS_API_KEY")
-    params = inspect.signature(rc.refresh_all).parameters
-    kw = {"days": 3} if "days" in params and params["days"].default is inspect.Parameter.empty else {}
-    return rc.refresh_all(storage.connect(), key, **kw)
+    return rc.refresh_all(storage.connect(), key, 3)
 
 
 if __name__ == "__main__":
-    for mod, fn, kw in EXTRA:
-        step(f"{mod}.{fn}", lambda m=mod, f=fn, k=kw: getattr(importlib.import_module(m), f)(**k))
+    t0 = time.time()
+    try:
+        for name, fn in collect_steps():
+            step(name, fn)
+    except Exception as ex:
+        print(f"ΣΦΑΛΜΑ συλλογή δεδομένων: {ex}", flush=True)
     if os.environ.get("SKIP_ODDS") == "yes":
-        print("Χωρίς νέες αποδόσεις (μόνο ανανέωση σελίδας)")
+        print("Χωρίς νέες αποδόσεις (δοκιμαστική εκτέλεση)")
     else:
         step("Αποδόσεις (The Odds API)", odds)
     import export
     step("Εξαγωγή σελίδας", export.main)
+    print(f"Σύνολο: {(time.time() - t0) / 60:.1f} λεπτά")
