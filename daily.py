@@ -1,14 +1,14 @@
 """VIRIDIAN — ημερήσια ενημέρωση (GitHub Actions): αποδόσεις, προβλέψεις, αποτελέσματα, εξαγωγή σελίδας."""
-import importlib, os, time, traceback
+import importlib, inspect, os, time, traceback
 
-EXTRA = []   # (module, function) για συλλογή αποτελεσμάτων/φύλλων αγώνα — συμπληρώνεται μετά τον έλεγχο
+EXTRA = []   # (module, function, kwargs) για συλλογή αποτελεσμάτων/φύλλων αγώνα — συμπληρώνεται στο επόμενο βήμα
 
 
 def step(name, fn):
     t = time.time()
     try:
-        fn()
-        print(f"OK    {name} ({time.time() - t:.0f}s)", flush=True)
+        r = fn()
+        print(f"OK    {name} ({time.time() - t:.0f}s)" + (f" → {str(r)[:200]}" if r is not None else ""), flush=True)
     except Exception as ex:
         print(f"ΣΦΑΛΜΑ {name}: {ex}", flush=True)
         traceback.print_exc(limit=3)
@@ -16,18 +16,17 @@ def step(name, fn):
 
 def odds():
     import recommend as rc, storage
-    f = next((getattr(rc, n) for n in ("refresh_all", "refresh", "refresh_odds") if callable(getattr(rc, n, None))), None)
-    if f is None:
-        raise RuntimeError("δεν βρέθηκε συνάρτηση ανανέωσης αποδόσεων")
-    try:
-        f(storage.connect())
-    except TypeError:
-        f()
+    key = os.environ.get("ODDS_API_KEY", "")
+    if not key:
+        raise RuntimeError("λείπει το ODDS_API_KEY")
+    params = inspect.signature(rc.refresh_all).parameters
+    kw = {"days": 3} if "days" in params and params["days"].default is inspect.Parameter.empty else {}
+    return rc.refresh_all(storage.connect(), key, **kw)
 
 
 if __name__ == "__main__":
-    for mod, fn in EXTRA:
-        step(f"{mod}.{fn}", lambda m=mod, f=fn: getattr(importlib.import_module(m), f)())
+    for mod, fn, kw in EXTRA:
+        step(f"{mod}.{fn}", lambda m=mod, f=fn, k=kw: getattr(importlib.import_module(m), f)(**k))
     if os.environ.get("SKIP_ODDS") == "yes":
         print("Χωρίς νέες αποδόσεις (μόνο ανανέωση σελίδας)")
     else:

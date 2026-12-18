@@ -209,7 +209,7 @@ function extract(T,k){if(k>T.K)return null;let best=T.NEG,bw=-1;for(let w=T.lo;w
 function pbCands(day,groups,est){const now=Date.now(),out=[];
  D.events.forEach(ev=>{if(new Date(ev.t).getTime()<=now)return;if(day!=='all'&&dk(ev.t)!==day)return;const arr=[];
   ev.o.forEach(o=>{if(groups.size&&!groups.has(o.g))return;if(o.p<0.12)return;let pr=o.pr,e=false;if(!pr){if(!est)return;pr=Math.round(100/(o.p*1.06))/100;e=true;}if(pr<1.15)return;
-   arr.push({k:o.k,p:o.p,pr:pr,est:e,w:Math.round(Math.log(pr)/0.01),lp:Math.log(o.p)});});
+   arr.push({k:o.k,p:o.p,pr:pr,est:e,w:Math.floor(Math.log(pr)/0.01+1e-9),lp:Math.log(o.p)});});
   if(arr.length){arr.sort((a,b)=>b.p*b.pr-a.p*a.pr);out.push(arr.slice(0,14));}});
  return out;}
 function buildParlays(target,kmin,kmax,day,groups,est,n){const base=pbCands(day,groups,est),seen=new Set(),res=[];
