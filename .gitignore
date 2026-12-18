@@ -1,0 +1,9 @@
+*.db
+*.sqlite
+*.sqlite.gz
+fd_*.csv
+oa_events_*.json
+site/data.json
+__pycache__/
+*.log
+shot_*.png

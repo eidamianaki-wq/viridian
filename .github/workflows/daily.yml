@@ -1,0 +1,59 @@
+name: daily
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: daily
+  cancel-in-progress: false
+env:
+  DB_PATH: "data/betiq.db"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Επαναφορά βάσης
+        run: |
+          git fetch origin data --depth=1
+          git show origin/data:db.sqlite.gz > db.sqlite.gz
+          mkdir -p "$(dirname "$DB_PATH")"
+          gunzip -c db.sqlite.gz > "$DB_PATH"
+          rm db.sqlite.gz
+      - name: Ενημέρωση
+        run: python daily.py
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      - name: Αποθήκευση βάσης
+        run: |
+          gzip -c "$DB_PATH" > /tmp/db.sqlite.gz
+          git config user.name "viridian-bot"
+          git config user.email "viridian-bot@users.noreply.github.com"
+          git checkout --orphan data-new
+          git rm -rf --cached . > /dev/null
+          cp /tmp/db.sqlite.gz db.sqlite.gz
+          git add -f db.sqlite.gz
+          git commit -q -m "data $(date -u +%F)"
+          git push -f origin HEAD:data
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
