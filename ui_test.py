@@ -28,8 +28,11 @@ with sync_playwright() as p:
     pg.screenshot(path="shot_3b_euroleague.png", full_page=True)
     pg.screenshot(path="shot_3_match.png")
     pg.goto(U); pg.wait_for_timeout(700)
-    pg.fill("#pbStake", "5"); pg.fill("#pbWant", "200"); pg.click("[data-act=pb]"); pg.wait_for_timeout(3000)
-    m = pg.locator("#pbres .pcard").count(); ok(m >= 1, f"Φτιάξε μου παρολί €5 → €200: {m} προτάσεις")
+    pg.fill("#pbStake", "5"); pg.fill("#pbWant", "100"); pg.select_option("#pbMax", "8"); pg.click("[data-act=pb]"); pg.wait_for_timeout(5000)
+    m = pg.locator("#pbres .pcard").count(); ok(m >= 10, f"Φτιάξε μου παρολί €5 → €100, μέχρι 8 αγώνες: {m} προτάσεις")
+    ks = sorted(int(x) for x in pg.locator("#pbres [data-act=pbf]").evaluate_all("e=>e.map(x=>x.dataset.v)") if x != "all")
+    ok(ks and max(ks) == 8, f"Αριθμοί αγώνων στις προτάσεις: {ks}")
+    ok(pg.locator("#pbres .pcard .pl b", has_text="%").count() > 0, "Πιθανότητα σε κάθε επιλογή")
     if m:
         pg.locator("#pbres .pcard").first.scroll_into_view_if_needed(); pg.wait_for_timeout(200)
     pg.screenshot(path="shot_4_parlay.png")

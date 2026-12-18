@@ -1,5 +1,5 @@
 """VIRIDIAN — ημερήσια ενημέρωση (GitHub Actions): αποδόσεις, προβλέψεις, αποτελέσματα, εξαγωγή σελίδας."""
-import importlib, time, traceback
+import importlib, os, time, traceback
 
 EXTRA = []   # (module, function) για συλλογή αποτελεσμάτων/φύλλων αγώνα — συμπληρώνεται μετά τον έλεγχο
 
@@ -28,6 +28,9 @@ def odds():
 if __name__ == "__main__":
     for mod, fn in EXTRA:
         step(f"{mod}.{fn}", lambda m=mod, f=fn: getattr(importlib.import_module(m), f)())
-    step("Αποδόσεις (The Odds API)", odds)
+    if os.environ.get("SKIP_ODDS") == "yes":
+        print("Χωρίς νέες αποδόσεις (μόνο ανανέωση σελίδας)")
+    else:
+        step("Αποδόσεις (The Odds API)", odds)
     import export
     step("Εξαγωγή σελίδας", export.main)

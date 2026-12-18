@@ -2,7 +2,12 @@ name: daily
 on:
   schedule:
     - cron: "30 5 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      skip_odds:
+        description: "yes = χωρίς νέες αποδόσεις"
+        required: false
+        default: "no"
 permissions:
   contents: write
   pages: write
@@ -34,6 +39,7 @@ jobs:
         run: python daily.py
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          SKIP_ODDS: ${{ github.event.inputs.skip_odds }}
       - name: Αποθήκευση βάσης
         run: |
           gzip -c "$DB_PATH" > /tmp/db.sqlite.gz
